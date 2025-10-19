@@ -1,60 +1,56 @@
-console.log("server.js loaded");
-const express = require("express");
-const cors = require("cors");
-const OpenAI = require("openai");
+import express from "express";
+import cors from "cors";
+import bodyParser from "body-parser";
+import OpenAI from "openai";
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(bodyParser.json());
 
-// Initialize OpenAI with API key from environment variables
-const openai = new OpenAI({
+// Create OpenAI client using the new v4 syntax
+const client = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY
 });
 
-// Endpoint to generate wrong answers for a quiz question
-app.post("/generate-wrongs", async function(req, res) {
-  const question = req.body.question;
-  const answer = req.body.answer;
+app.get("/", (req, res) => {
+  res.send("✅ Quiz AI Server is running!");
+});
 
-  if (!question || !answer) {
-    res.status(400).json({ wrongs: ["Option1", "Option2", "Option3"] });
-    return;
-  }
-
+// Handle quiz question generation requests
+app.post("/generate", async (req, res) => {
   try {
-    const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [
-        {
-          role: "user",
-          content: `Create 3 plausible but incorrect answers for this question: "${question}". The correct answer is: "${answer}". Return as a JSON array.`
-        }
-      ],
-      temperature: 0.7
-    });
+    const { question } = req.body;
 
-    let wrongs;
-    try {
-      wrongs = JSON.parse(response.choices[0].message.content);
-      if (!Array.isArray(wrongs) || wrongs.length !== 3) {
-        wrongs = ["Option1", "Option2", "Option3"];
-      }
-    } catch (err) {
-      wrongs = ["Option1", "Option2", "Option3"];
+    if (!question) {
+      return res.status(400).json({ error: "Missing 'question' field" });
     }
 
-    res.setHeader("Content-Type", "application/json");
-    res.send(JSON.stringify({ wrongs: wrongs }));
-  } catch (err) {
-    console.log("OpenAI error:", err);
-    res.setHeader("Content-Type", "application/json");
-    res.send(JSON.stringify({ wrongs: ["Option1", "Option2", "Option3"] }));
+    // Ask the AI to make 3 wrong answers for your quiz
+    const prompt = `
+    Create a multiple-choice question based on this user input: "${question}".
+    Respond strictly in JSON like this:
+    {
+      "question": "...",
+      "options": ["A", "B", "C", "D"],
+      "correctAnswer": "..."
+    }`;
+
+    const completion = await client.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "system", content: "You are a helpful quiz assistant that writes multiple-choice questions." },
+        { role: "user", content: prompt }
+      ]
+    });
+
+    const text = completion.choices[0].message.content.trim();
+    res.send(text);
+  } catch (error) {
+    console.error("❌ Server error:", error);
+    res.status(500).json({ error: error.message });
   }
 });
 
-// Start server on Render’s port or local 3000
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, function() {
-  console.log("Server running on port " + PORT);
-});
+// Render / local support
+const PORT = process.env.PORT || 10000;
+app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
