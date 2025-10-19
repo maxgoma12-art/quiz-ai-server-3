@@ -1,48 +1,60 @@
+console.log("server.js loaded");
 const express = require("express");
 const cors = require("cors");
-const { Configuration, OpenAIApi } = require("openai");
+const OpenAI = require("openai");
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
-const configuration = new Configuration({
-  apiKey: process.env.OPENAI_API_KEY,
+// Initialize OpenAI with API key from environment variables
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY
 });
-const openai = new OpenAIApi(configuration);
 
-app.post("/generate-wrongs", async (req, res) => {
-  const { question, answer } = req.body;
+// Endpoint to generate wrong answers for a quiz question
+app.post("/generate-wrongs", async function(req, res) {
+  const question = req.body.question;
+  const answer = req.body.answer;
+
+  if (!question || !answer) {
+    res.status(400).json({ wrongs: ["Option1", "Option2", "Option3"] });
+    return;
+  }
 
   try {
-    const prompt = `
-Generate 3 plausible multiple-choice wrong answers for this question: 
-"${question}" 
-Correct answer: "${answer}"
-Return only an array of 3 strings.
-    `;
-    
-    const response = await openai.createChatCompletion({
-      model: "gpt-4",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.7,
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        {
+          role: "user",
+          content: `Create 3 plausible but incorrect answers for this question: "${question}". The correct answer is: "${answer}". Return as a JSON array.`
+        }
+      ],
+      temperature: 0.7
     });
 
-    let text = response.data.choices[0].message.content;
     let wrongs;
-
     try {
-      wrongs = JSON.parse(text);
-    } catch {
-      wrongs = text.split("\n").filter(t => t.trim() !== "");
+      wrongs = JSON.parse(response.choices[0].message.content);
+      if (!Array.isArray(wrongs) || wrongs.length !== 3) {
+        wrongs = ["Option1", "Option2", "Option3"];
+      }
+    } catch (err) {
+      wrongs = ["Option1", "Option2", "Option3"];
     }
 
-    res.json({ wrongs });
+    res.setHeader("Content-Type", "application/json");
+    res.send(JSON.stringify({ wrongs: wrongs }));
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "AI generation failed" });
+    console.log("OpenAI error:", err);
+    res.setHeader("Content-Type", "application/json");
+    res.send(JSON.stringify({ wrongs: ["Option1", "Option2", "Option3"] }));
   }
 });
 
+// Start server on Render’s port or local 3000
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+app.listen(PORT, function() {
+  console.log("Server running on port " + PORT);
+});
